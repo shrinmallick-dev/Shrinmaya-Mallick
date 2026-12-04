@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Material Balance Solver — Dynamic Process UI</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Animated flowing dashed lines for process streams */
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -24;
+      }
+    }
+
+    .stream-flow-line {
+      stroke-dasharray: 8 4;
+      animation: flowDash 0.85s linear infinite;
+    }
+
+    /* Smooth entry animation for newly added SVG arrows and alerts */
+    @keyframes fadeSlideIn {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .animate-fade-in {
+      animation: fadeSlideIn 0.28s ease-out forwards;
+    }
+
+    /* Subtle pulse for active process unit */
+    @keyframes softPulse {
+      0%, 100% {
+        filter: drop-shadow(0 4px 12px rgba(15, 23, 42, 0.08));
+      }
+      50% {
+        filter: drop-shadow(0 6px 18px rgba(37, 99, 235, 0.14));
+      }
+    }
+
+    .process-unit-box {
+      animation: softPulse 4s ease-in-out infinite;
+    }
+
+    /* Hide default number input spinners for cleaner steppers */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Top Navigation Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+          <!-- Chemical Flask / Process Icon -->
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 2v7.31"></path>
+            <path d="M14 9.3V1.99"></path>
+            <path d="M8.5 2h7"></path>
+            <path d="M14 9.3a6.5 6.5 0 1 1-4 0"></path>
+            <path d="M5.52 16h12.96"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 leading-tight">Material Balance Solver</h1>
+          <p class="text-xs text-slate-500">Dynamic Process Topology &amp; Degree of Freedom (DoF) Analyzer</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span id="header-dof-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 transition-colors">
+          <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+          <span>DoF: 0 / 0</span>
+        </span>
+        <button id="btn-reset" type="button" class="text-xs font-medium text-slate-500 hover:text-slate-800 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 transition-colors">
+          Reset All
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Split-Screen Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT PANEL: Configuration & Validation Controls -->
+      <section class="lg:col-span-5 space-y-5">
+
+        <!-- 1. System Topology Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500">1. System Topology</h2>
+            <span class="text-xs font-medium text-blue-600 bg-blue-50 px-2.5 py-0.5 rounded-full">Control Volume</span>
+          </div>
+
+          <div class="space-y-4">
+            <!-- Number of Species (Nc) -->
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <label for="input-nc" class="block text-sm font-semibold text-slate-800">Number of Species (<span class="italic font-serif">N<sub>c</sub></span>)</label>
+                <p class="text-xs text-slate-500">Chemical components (A, B, C...)</p>
+              </div>
+              <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
+                <button type="button" data-step="nc" data-dir="-1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">−</button>
+                <input id="input-nc" type="number" min="1" max="10" value="3" class="w-12 h-9 text-center font-bold text-slate-900 bg-white border-x border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <button type="button" data-step="nc" data-dir="1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">+</button>
+              </div>
+            </div>
+
+            <!-- Number of Input Streams (Nin) -->
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <label for="input-nin" class="block text-sm font-semibold text-slate-800">Input Streams (<span class="italic font-serif">N<sub>in</sub></span>)</label>
+                <p class="text-xs text-slate-500">Feed streams entering unit (1–8)</p>
+              </div>
+              <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
+                <button type="button" data-step="nin" data-dir="-1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">−</button>
+                <input id="input-nin" type="number" min="1" max="8" value="2" class="w-12 h-9 text-center font-bold text-blue-700 bg-white border-x border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                <button type="button" data-step="nin" data-dir="1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">+</button>
+              </div>
+            </div>
+
+            <!-- Number of Output Streams (Nout) -->
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <label for="input-nout" class="block text-sm font-semibold text-slate-800">Output Streams (<span class="italic font-serif">N<sub>out</sub></span>)</label>
+                <p class="text-xs text-slate-500">Product streams leaving unit (1–8)</p>
+              </div>
+              <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
+                <button type="button" data-step="nout" data-dir="-1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">−</button>
+                <input id="input-nout" type="number" min="1" max="8" value="2" class="w-12 h-9 text-center font-bold text-orange-600 bg-white border-x border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500" />
+                <button type="button" data-step="nout" data-dir="1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-100">
+            <button id="btn-edit-streams" type="button" class="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+              <span>Edit Streams</span>
+              <span id="badge-stream-specs" class="ml-1 px-2 py-0.5 text-xs rounded-full bg-slate-700 text-slate-200">0 specs</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Reaction Configuration Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500">2. Reaction Configuration</h2>
+            <span class="text-xs font-medium text-purple-600 bg-purple-50 px-2.5 py-0.5 rounded-full">Kinetics &amp; Stoich</span>
+          </div>
+
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <label for="input-nr" class="block text-sm font-semibold text-slate-800">Number of Reactions (<span class="italic font-serif">N<sub>r</sub></span>)</label>
+              <p class="text-xs text-slate-500">Independent chemical reactions (0–6)</p>
+            </div>
+            <div class="flex items-center border border-slate-300 rounded-xl overflow-hidden bg-slate-50">
+              <button type="button" data-step="nr" data-dir="-1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">−</button>
+              <input id="input-nr" type="number" min="0" max="6" value="1" class="w-12 h-9 text-center font-bold text-purple-700 bg-white border-x border-slate-200 focus:outline-none focus:ring-2 focus:ring-purple-500" />
+              <button type="button" data-step="nr" data-dir="1" class="w-9 h-9 flex items-center justify-center text-slate-600 hover:bg-slate-200 active:bg-slate-300 font-bold transition-colors">+</button>
+            </div>
+          </div>
+
+          <div class="mt-5 pt-4 border-t border-slate-100">
+            <button id="btn-edit-reactions" type="button" class="w-full py-2.5 px-4 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.99]">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+              <span>Edit Reactions</span>
+              <span id="badge-rxn-specs" class="ml-1 px-2 py-0.5 text-xs rounded-full bg-purple-800/60 text-purple-100">0 specs</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. Degree of Freedom (DoF) & Validation Card -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500 mb-3">3. Degree of Freedom (DoF)</h2>
+
+          <!-- Formula Box -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-center mb-4">
+            <p class="text-xs text-slate-500 font-medium mb-1">Governing DoF Formula</p>
+            <p class="text-sm sm:text-base font-mono font-bold text-slate-800">
+              DoF = (N<sub>in</sub> + N<sub>out</sub>) &times; N<sub>c</sub> + N<sub>r</sub> &minus; N<sub>c</sub>
+            </p>
+            <p id="dof-substitution" class="text-xs text-slate-500 font-mono mt-1">
+              = (2 + 2) &times; 3 + 1 &minus; 3 = 10
+            </p>
+          </div>
+
+          <!-- Live Counters -->
+          <div class="grid grid-cols-2 gap-3 mb-4">
+            <div class="rounded-xl border border-slate-200 p-3 bg-white">
+              <p class="text-xs font-medium text-slate-500">Required (DoF)</p>
+              <p id="stat-dof" class="text-2xl font-extrabold text-slate-900 mt-0.5">10</p>
+            </div>
+            <div class="rounded-xl border border-slate-200 p-3 bg-white">
+              <p class="text-xs font-medium text-slate-500">Entered (N<sub>spec</sub>)</p>
+              <p id="stat-nspec" class="text-2xl font-extrabold text-blue-600 mt-0.5">0</p>
+            </div>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden mb-5">
+            <div id="dof-progress-bar" class="h-full bg-amber-500 transition-all duration-300" style="width: 0%"></div>
+          </div>
+
+          <!-- Next / Validate Button -->
+          <button id="btn-next" type="button" class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition-all active:scale-[0.99]">
+            <span>Next &amp; Validate System</span>
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+          </button>
+
+          <!-- Validation Alert Container -->
+          <div id="validation-output" class="mt-4 hidden"></div>
+        </div>
+
+      </section>
+
+      <!-- RIGHT PANEL: Live Animated Process Flowsheet -->
+      <section class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200 p-5 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-slate-100">
+          <div>
+            <h2 class="text-sm font-bold uppercase tracking-wider text-slate-500">Live Process Flowsheet</h2>
+            <p class="text-xs text-slate-400">Dynamically updates as streams, species, and reactions change</p>
+          </div>
+          <div class="flex items-center gap-4 text-xs font-medium text-slate-600">
+            <span class="flex items-center gap-1.5">
+              <span class="w-3 h-1 rounded bg-blue-500 inline-block"></span> Input Streams
+            </span>
+            <span class="flex items-center gap-1.5">
+              <span class="w-3 h-1 rounded bg-orange-500 inline-block"></span> Output Streams
+            </span>
+          </div>
+        </div>
+
+        <!-- Responsive SVG Canvas -->
+        <div class="flex-1 flex items-center justify-center bg-slate-50/70 rounded-xl border border-slate-100 p-2 sm:p-4 min-h-[420px] overflow-x-auto">
+          <svg id="flowsheet-svg" viewBox="0 0 680 460" class="w-full h-auto max-w-[680px] select-none" role="img" aria-label="Dynamic Process Control Volume Flowsheet">
+            <defs>
+              <!-- Input Arrowhead (Blue) -->
+              <marker id="arrow-in" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+              </marker>
+              <!-- Output Arrowhead (Orange) -->
+              <marker id="arrow-out" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#ea580c" />
+              </marker>
+              <!-- Subtle Grid Pattern -->
+              <pattern id="smallGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#e2e8f0" stroke-width="0.6" />
+              </pattern>
+            </defs>
+
+            <!-- Background Engineering Grid -->
+            <rect width="680" height="460" fill="url(#smallGrid)" rx="12" />
+
+            <!-- Dynamic Arrows Layers -->
+            <g id="svg-input-streams"></g>
+            <g id="svg-output-streams"></g>
+
+            <!-- Central Process Unit / Control Volume -->
+            <g class="process-unit-box">
+              <rect x="230" y="95" width="220" height="270" rx="18" fill="#ffffff" stroke="#0f172a" stroke-width="2.5" />
+              <!-- Top Accent Bar -->
+              <path d="M 248 95 L 432 95 Q 450 95 450 113 L 450 132 L 230 132 L 230 113 Q 230 95 248 95 Z" fill="#0f172a" />
+              <text x="340" y="118" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="700" letter-spacing="1">PROCESS UNIT</text>
+
+              <text x="340" y="160" text-anchor="middle" fill="#334155" font-size="13" font-weight="600">Control Volume</text>
+
+              <!-- Live Metrics inside Unit -->
+              <rect x="252" y="178" width="176" height="96" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5" />
+              <text id="svg-nc-text" x="340" y="202" text-anchor="middle" fill="#1e293b" font-size="12.5" font-weight="600">Species (Nc): 3</text>
+              <text id="svg-nr-text" x="340" y="226" text-anchor="middle" fill="#6b21a8" font-size="12.5" font-weight="600">Reactions (Nr): 1</text>
+              <text id="svg-streams-text" x="340" y="250" text-anchor="middle" fill="#475569" font-size="11.5" font-weight="500">In: 2 | Out: 2</text>
+
+              <!-- Live DoF Badge inside Unit -->
+              <rect id="svg-dof-bg" x="252" y="292" width="176" height="52" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5" />
+              <text id="svg-dof-status" x="340" y="313" text-anchor="middle" fill="#92400e" font-size="11" font-weight="700">UNDER-SPECIFIED</text>
+              <text id="svg-dof-count" x="340" y="332" text-anchor="middle" fill="#b45309" font-size="12" font-weight="600">Specs: 0 / 10</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- Species Legend Bar -->
+        <div class="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+          <span class="text-xs font-semibold text-slate-500 mr-1">Active Species:</span>
+          <div id="species-legend" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- ==================== MODAL: EDIT STREAMS ==================== -->
+  <div id="modal-streams" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden animate-fade-in">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">Edit Streams &amp; Species</h3>
+          <p class="text-xs text-slate-500">Toggle species present in each stream and enter known flow rates / values.</p>
+        </div>
+        <button type="button" data-close-modal="streams" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200 transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div id="modal-streams-body" class="p-6 overflow-y-auto space-y-6 flex-1">
+        <!-- Dynamically populated by JS -->
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <span id="modal-streams-count" class="text-xs font-semibold text-slate-600">Specified values in streams: 0</span>
+        <button type="button" data-close-modal="streams" class="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition-colors">
+          Save &amp; Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: EDIT REACTIONS ==================== -->
+  <div id="modal-reactions" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-3xl max-h-[88vh] flex flex-col overflow-hidden animate-fade-in">
+      <!-- Modal Header -->
+      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-purple-50/60">
+        <div>
+          <h3 class="text-lg font-bold text-slate-900">Edit Chemical Reactions</h3>
+          <p class="text-xs text-slate-500">Define reaction order, stoichiometric coefficients (&nu;), desired species, and optional conversion (X).</p>
+        </div>
+        <button type="button" data-close-modal="reactions" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-purple-100 transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div id="modal-reactions-body" class="p-6 overflow-y-auto space-y-5 flex-1">
+        <!-- Dynamically populated by JS -->
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <span id="modal-reactions-count" class="text-xs font-semibold text-purple-700">Specified conversion values: 0</span>
+        <button type="button" data-close-modal="reactions" class="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-sm font-semibold transition-colors">
+          Save &amp; Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION LOGIC ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // --- 1. Application State ---
+      const LIMITS = {
+        nc: { min: 1, max: 10 },
+        nin: { min: 1, max: 8 },
+        nout: { min: 1, max: 8 },
+        nr: { min: 0, max: 6 }
+      };
+
+      const state = {
+        nc: 3,
+        nin: 2,
+        nout: 2,
+        nr: 1,
+        // streams['in_1'] = { species: { 0: { present: true, value: '' }, ... } }
+        streams: {},
+        // reactions[1] = { order: '1st', customOrder: '', stoich: { 0: '-1', 1: '1' }, desiredSpecies: 0, conversion: '' }
+        reactions: {}
+      };
+
+      // --- 2. Helper Functions ---
+      function getSpeciesLabel(index) {
+        return String.fromCharCode(65 + index); // 0 -> A, 1 -> B, ...
+      }
+
+      function clamp(val, min, max) {
+        const num = parseInt(val, 10);
+        if (isNaN(num)) return min;
+        return Math.max(min, Math.min(max, num));
+      }
+
+      function isNumericFilled(val) {
+        return val !== undefined && val !== null && String(val).trim() !== '' && !isNaN(Number(val));
+      }
+
+      // Ensures state objects exist for all active streams, species, and reactions
+      function syncStateStructure() {
+        const streamKeys = [];
+        for (let i = 1; i <= state.nin; i++) streamKeys.push(`in_${i}`);
+        for (let i = 1; i <= state.nout; i++) streamKeys.push(`out_${i}`);
+
+        streamKeys.forEach((key) => {
+          if (!state.streams[key]) {
+            state.streams[key] = { species: {} };
+          }
+          for (let c = 0; c < state.nc; c++) {
+            if (!state.streams[key].species[c]) {
+              state.streams[key].species[c] = { present: true, value: '' };
+            }
+          }
+        });
+
+        for (let r = 1; r <= state.nr; r++) {
+          if (!state.reactions[r]) {
+            state.reactions[r] = {
+              order: '1st',
+              customOrder: '',
+              stoich: {},
+              desiredSpecies: 0,
+              conversion: ''
+            };
+          }
+          if (state.reactions[r].desiredSpecies >= state.nc) {
+            state.reactions[r].desiredSpecies = 0;
+          }
+          for (let c = 0; c < state.nc; c++) {
+            if (state.reactions[r].stoich[c] === undefined) {
+              state.reactions[r].stoich[c] = '';
+            }
+          }
+        }
+      }
+
+      // Computes DoF and count of specified values
+      function computeMetrics() {
+        const dof = (state.nin + state.nout) * state.nc + state.nr - state.nc;
+        let streamSpecs = 0;
+        let rxnSpecs = 0;
+
+        for (let i = 1; i <= state.nin; i++) {
+          const s = state.streams[`in_${i}`];
+          for (let c = 0; c < state.nc; c++) {
+            if (s.species[c].present && isNumericFilled(s.species[c].value)) {
+              streamSpecs++;
+            }
+          }
+        }
+
+        for (let i = 1; i <= state.nout; i++) {
+          const s = state.streams[`out_${i}`];
+          for (let c = 0; c < state.nc; c++) {
+            if (s.species[c].present && isNumericFilled(s.species[c].value)) {
+              streamSpecs++;
+            }
+          }
+        }
+
+        for (let r = 1; r <= state.nr; r++) {
+          if (isNumericFilled(state.reactions[r].conversion)) {
+            rxnSpecs++;
+          }
+        }
+
+        const nSpec = streamSpecs + rxnSpecs;
+        return { dof, streamSpecs, rxnSpecs, nSpec };
+      }
+
+      // Counts present species and filled specs for a single stream (used in SVG labels)
+      function getStreamSummary(key) {
+        const s = state.streams[key];
+        let presentCount = 0;
+        let specCount = 0;
+        for (let c = 0; c < state.nc; c++) {
+          if (s.species[c].present) {
+            presentCount++;
+            if (isNumericFilled(s.species[c].value)) specCount++;
+          }
+        }
+        return { presentCount, specCount };
+      }
+
+      // --- 3. Rendering Functions ---
+      function renderAll() {
+        syncStateStructure();
+        const metrics = computeMetrics();
+
+        // Update input values
+        document.getElementById('input-nc').value = state.nc;
+        document.getElementById('input-nin').value = state.nin;
+        document.getElementById('input-nout').value = state.nout;
+        document.getElementById('input-nr').value = state.nr;
+
+        // Disable Edit Reactions if Nr == 0
+        const btnEditRxn = document.getElementById('btn-edit-reactions');
+        btnEditRxn.disabled = state.nr === 0;
+
+        // Update Badges
+        document.getElementById('badge-stream-specs').textContent = `${metrics.streamSpecs} spec${metrics.streamSpecs === 1 ? '' : 's'}`;
+        document.getElementById('badge-rxn-specs').textContent = `${metrics.rxnSpecs} spec${metrics.rxnSpecs === 1 ? '' : 's'}`;
+
+        // Update DoF Panel
+        document.getElementById('dof-substitution').innerHTML =
+          `= (${state.nin} + ${state.nout}) &times; ${state.nc} + ${state.nr} &minus; ${state.nc} = <strong>${metrics.dof}</strong>`;
+        document.getElementById('stat-dof').textContent = metrics.dof;
+        document.getElementById('stat-nspec').textContent = metrics.nSpec;
+
+        // Progress Bar & Header Pill
+        const bar = document.getElementById('dof-progress-bar');
+        const pill = document.getElementById('header-dof-pill');
+        const pct = metrics.dof > 0 ? Math.min(100, Math.round((metrics.nSpec / metrics.dof) * 100)) : 100;
+        bar.style.width = `${pct}%`;
+
+        if (metrics.nSpec < metrics.dof) {
+          bar.className = 'h-full bg-amber-500 transition-all duration-300';
+          pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 transition-colors';
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-500"></span><span>Under-specified (${metrics.nSpec}/${metrics.dof})</span>`;
+        } else if (metrics.nSpec > metrics.dof) {
+          bar.className = 'h-full bg-red-500 transition-all duration-300';
+          pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-800 border border-red-200 transition-colors';
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span>Over-specified (${metrics.nSpec}/${metrics.dof})</span>`;
+        } else {
+          bar.className = 'h-full bg-emerald-500 transition-all duration-300';
+          pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 transition-colors';
+          pill.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>Exact DoF (${metrics.nSpec}/${metrics.dof})</span>`;
+        }
+
+        // Render Species Legend
+        const legend = document.getElementById('species-legend');
+        legend.innerHTML = '';
+        for (let c = 0; c < state.nc; c++) {
+          const chip = document.createElement('span');
+          chip.className = 'px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200';
+          chip.textContent = `Species ${getSpeciesLabel(c)}`;
+          legend.appendChild(chip);
+        }
+
+        // Render SVG Flowsheet
+        renderFlowsheet(metrics);
+      }
+
+      function renderFlowsheet(metrics) {
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const inGroup = document.getElementById('svg-input-streams');
+        const outGroup = document.getElementById('svg-output-streams');
+
+        inGroup.innerHTML = '';
+        outGroup.innerHTML = '';
+
+        const boxTop = 105;
+        const boxHeight = 250;
+
+        // Draw Input Arrows (Left -> Center Box)
+        const inSpacing = boxHeight / (state.nin + 1);
+        for (let i = 1; i <= state.nin; i++) {
+          const y = boxTop + inSpacing * i;
+          const summary = getStreamSummary(`in_${i}`);
+
+          const g = document.createElementNS(svgNS, 'g');
+          g.setAttribute('class', 'animate-fade-in');
+
+          // Base solid line (subtle)
+          const baseLine = document.createElementNS(svgNS, 'line');
+          baseLine.setAttribute('x1', '36');
+          baseLine.setAttribute('y1', y);
+          baseLine.setAttribute('x2', '224');
+          baseLine.setAttribute('y2', y);
+          baseLine.setAttribute('stroke', '#bfdbfe');
+          baseLine.setAttribute('stroke-width', '5');
+          baseLine.setAttribute('stroke-linecap', 'round');
+
+          // Animated dashed flow line
+          const flowLine = document.createElementNS(svgNS, 'line');
+          flowLine.setAttribute('x1', '36');
+          flowLine.setAttribute('y1', y);
+          flowLine.setAttribute('x2', '222');
+          flowLine.setAttribute('y2', y);
+          flowLine.setAttribute('stroke', '#2563eb');
+          flowLine.setAttribute('stroke-width', '3');
+          flowLine.setAttribute('marker-end', 'url(#arrow-in)');
+          flowLine.setAttribute('class', 'stream-flow-line');
+
+          // Stream Label
+          const label = document.createElementNS(svgNS, 'text');
+          label.setAttribute('x', '40');
+          label.setAttribute('y', y - 9);
+          label.setAttribute('fill', '#1e3a8a');
+          label.setAttribute('font-size', '11.5');
+          label.setAttribute('font-weight', '700');
+          label.textContent = `Stream In ${i}`;
+
+          // Sub-label (species/specs count)
+          const sub = document.createElementNS(svgNS, 'text');
+          sub.setAttribute('x', '40');
+          sub.setAttribute('y', y + 15);
+          sub.setAttribute('fill', '#64748b');
+          sub.setAttribute('font-size', '10');
+          sub.setAttribute('font-weight', '500');
+          sub.textContent = `${summary.presentCount} sp · ${summary.specCount} val`;
+
+          g.appendChild(baseLine);
+          g.appendChild(flowLine);
+          g.appendChild(label);
+          g.appendChild(sub);
+          inGroup.appendChild(g);
+        }
+
+        // Draw Output Arrows (Center Box -> Right)
+        const outSpacing = boxHeight / (state.nout + 1);
+        for (let i = 1; i <= state.nout; i++) {
+          const y = boxTop + outSpacing * i;
+          const summary = getStreamSummary(`out_${i}`);
+
+          const g = document.createElementNS(svgNS, 'g');
+          g.setAttribute('class', 'animate-fade-in');
+
+          const baseLine = document.createElementNS(svgNS, 'line');
+          baseLine.setAttribute('x1', '452');
+          baseLine.setAttribute('y1', y);
+          baseLine.setAttribute('x2', '640');
+          baseLine.setAttribute('y2', y);
+          baseLine.setAttribute('stroke', '#fed7aa');
+          baseLine.setAttribute('stroke-width', '5');
+          baseLine.setAttribute('stroke-linecap', 'round');
+
+          const flowLine = document.createElementNS(svgNS, 'line');
+          flowLine.setAttribute('x1', '452');
+          flowLine.setAttribute('y1', y);
+          flowLine.setAttribute('x2', '638');
+          flowLine.setAttribute('y2', y);
+          flowLine.setAttribute('stroke', '#ea580c');
+          flowLine.setAttribute('stroke-width', '3');
+          flowLine.setAttribute('marker-end', 'url(#arrow-out)');
+          flowLine.setAttribute('class', 'stream-flow-line');
+
+          const label = document.createElementNS(svgNS, 'text');
+          label.setAttribute('x', '636');
+          label.setAttribute('y', y - 9);
+          label.setAttribute('text-anchor', 'end');
+          label.setAttribute('fill', '#9a3412');
+          label.setAttribute('font-size', '11.5');
+          label.setAttribute('font-weight', '700');
+          label.textContent = `Stream Out ${i}`;
+
+          const sub = document.createElementNS(svgNS, 'text');
+          sub.setAttribute('x', '636');
+          sub.setAttribute('y', y + 15);
+          sub.setAttribute('text-anchor', 'end');
+          sub.setAttribute('fill', '#64748b');
+          sub.setAttribute('font-size', '10');
+          sub.setAttribute('font-weight', '500');
+          sub.textContent = `${summary.presentCount} sp · ${summary.specCount} val`;
+
+          g.appendChild(baseLine);
+          g.appendChild(flowLine);
+          g.appendChild(label);
+          g.appendChild(sub);
+          outGroup.appendChild(g);
+        }
+
+        // Update Central Control Volume Text & Status
+        document.getElementById('svg-nc-text').textContent = `Species (Nc): ${state.nc}`;
+        document.getElementById('svg-nr-text').textContent = `Reactions (Nr): ${state.nr}`;
+        document.getElementById('svg-streams-text').textContent = `In: ${state.nin}  |  Out: ${state.nout}`;
+
+        const dofBg = document.getElementById('svg-dof-bg');
+        const dofStatus = document.getElementById('svg-dof-status');
+        const dofCount = document.getElementById('svg-dof-count');
+
+        dofCount.textContent = `Specs: ${metrics.nSpec} / ${metrics.dof}`;
+
+        if (metrics.nSpec < metrics.dof) {
+          dofBg.setAttribute('fill', '#fef3c7');
+          dofBg.setAttribute('stroke', '#f59e0b');
+          dofStatus.setAttribute('fill', '#92400e');
+          dofCount.setAttribute('fill', '#b45309');
+          dofStatus.textContent = 'UNDER-SPECIFIED';
+        } else if (metrics.nSpec > metrics.dof) {
+          dofBg.setAttribute('fill', '#fee2e2');
+          dofBg.setAttribute('stroke', '#ef4444');
+          dofStatus.setAttribute('fill', '#991b1b');
+          dofCount.setAttribute('fill', '#b91c1c');
+          dofStatus.textContent = 'OVER-SPECIFIED';
+        } else {
+          dofBg.setAttribute('fill', '#dcfce7');
+          dofBg.setAttribute('stroke', '#22c55e');
+          dofStatus.setAttribute('fill', '#166534');
+          dofCount.setAttribute('fill', '#15803d');
+          dofStatus.textContent = 'EXACTLY SPECIFIED';
+        }
+      }
+
+      // --- 4. Modals Rendering & Interaction ---
+      function renderStreamsModal() {
+        const container = document.getElementById('modal-streams-body');
+        container.innerHTML = '';
+
+        const buildSection = (title, prefix, count, accentClass) => {
+          const section = document.createElement('div');
+          section.innerHTML = `<h4 class="text-sm font-bold uppercase tracking-wider ${accentClass} mb-3">${title}</h4>`;
+          const grid = document.createElement('div');
+          grid.className = 'space-y-4';
+
+          for (let i = 1; i <= count; i++) {
+            const key = `${prefix}_${i}`;
+            const streamObj = state.streams[key];
+            const card = document.createElement('div');
+            card.className = 'rounded-xl border border-slate-200 bg-slate-50/70 p-4';
+
+            const header = document.createElement('div');
+            header.className = 'flex items-center justify-between mb-3';
+            header.innerHTML = `<span class="font-bold text-slate-800 text-sm">${prefix === 'in' ? 'Input' : 'Output'} Stream ${i}</span>
+                                <span class="text-xs text-slate-500">Check present species &amp; enter known flow rates</span>`;
+            card.appendChild(header);
+
+            const speciesGrid = document.createElement('div');
+            speciesGrid.className = 'grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3';
+
+            for (let c = 0; c < state.nc; c++) {
+              const sp = streamObj.species[c];
+              const spName = getSpeciesLabel(c);
+
+              const item = document.createElement('div');
+              item.className = `p-2.5 rounded-lg border transition-colors ${sp.present ? 'bg-white border-slate-200' : 'bg-slate-100/80 border-slate-200/60 opacity-65'}`;
+
+              item.innerHTML = `
+                <label class="flex items-center justify-between cursor-pointer mb-2">
+                  <span class="text-xs font-bold text-slate-700">Species ${spName}</span>
+                  <input type="checkbox" ${sp.present ? 'checked' : ''} data-stream-toggle="${key}" data-species="${c}"
+                    class="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer" />
+                </label>
+                <input type="number" step="any" placeholder="${sp.present ? 'Flow rate (optional)' : 'Not present'}"
+                  value="${sp.value}" ${sp.present ? '' : 'disabled'}
+                  data-stream-val="${key}" data-species="${c}"
+                  class="w-full px-2.5 py-1.5 text-xs rounded-md border border-slate-300 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400" />
+              `;
+              speciesGrid.appendChild(item);
+            }
+
+            card.appendChild(speciesGrid);
+            grid.appendChild(card);
+          }
+
+          section.appendChild(grid);
+          return section;
+        };
+
+        container.appendChild(buildSection('Input Streams (Feed)', 'in', state.nin, 'text-blue-700'));
+        container.appendChild(buildSection('Output Streams (Product)', 'out', state.nout, 'text-orange-600'));
+
+        updateModalCounts();
+      }
+
+      function renderReactionsModal() {
+        const container = document.getElementById('modal-reactions-body');
+        container.innerHTML = '';
+
+        for (let r = 1; r <= state.nr; r++) {
+          const rxn = state.reactions[r];
+          const card = document.createElement('div');
+          card.className = 'rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4';
+
+          // Reaction Header + Order
+          const topRow = document.createElement('div');
+          topRow.className = 'flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200';
+          topRow.innerHTML = `
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-full bg-purple-600 text-white text-xs font-bold flex items-center justify-center">${r}</span>
+              <h4 class="font-bold text-slate-800 text-sm">Reaction ${r}</h4>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="text-xs font-semibold text-slate-600">Order:</label>
+              <select data-rxn-order="${r}" class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+                <option value="0th" ${rxn.order === '0th' ? 'selected' : ''}>0th Order</option>
+                <option value="1st" ${rxn.order === '1st' ? 'selected' : ''}>1st Order</option>
+                <option value="2nd" ${rxn.order === '2nd' ? 'selected' : ''}>2nd Order</option>
+                <option value="Custom" ${rxn.order === 'Custom' ? 'selected' : ''}>Custom</option>
+              </select>
+              <input type="number" step="any" placeholder="n" value="${rxn.customOrder}" data-rxn-custom-order="${r}"
+                class="${rxn.order === 'Custom' ? '' : 'hidden'} w-16 px-2 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500" />
+            </div>
+          `;
+          card.appendChild(topRow);
+
+          // Stoichiometric Coefficients Grid
+          const stoichWrap = document.createElement('div');
+          stoichWrap.innerHTML = `<p class="text-xs font-semibold text-slate-600 mb-2">Stoichiometric Coefficients (&nu;<sub>i</sub>) — negative for reactants, positive for products:</p>`;
+          const stoichGrid = document.createElement('div');
+          stoichGrid.className = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5';
+
+          for (let c = 0; c < state.nc; c++) {
+            const spName = getSpeciesLabel(c);
+            const cell = document.createElement('div');
+            cell.innerHTML = `
+              <label class="block text-[11px] font-semibold text-slate-500 mb-1">&nu;<sub>${spName}</sub></label>
+              <input type="number" step="any" placeholder="0" value="${rxn.stoich[c]}" data-rxn-stoich="${r}" data-species="${c}"
+                class="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500" />
+            `;
+            stoichGrid.appendChild(cell);
+          }
+          stoichWrap.appendChild(stoichGrid);
+          card.appendChild(stoichWrap);
+
+          // Desired Species & Conversion Value
+          let speciesOptions = '';
+          for (let c = 0; c < state.nc; c++) {
+            speciesOptions += `<option value="${c}" ${Number(rxn.desiredSpecies) === c ? 'selected' : ''}>Species ${getSpeciesLabel(c)}</option>`;
+          }
+
+          const convRow = document.createElement('div');
+          convRow.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200/80';
+          convRow.innerHTML = `
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Desired / Limiting Species</label>
+              <select data-rxn-desired="${r}" class="w-full text-xs font-medium px-2.5 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500">
+                ${speciesOptions}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Conversion (X, optional — counts toward DoF)</label>
+              <input type="number" step="any" min="0" max="1" placeholder="e.g., 0.85" value="${rxn.conversion}" data-rxn-conv="${r}"
+                class="w-full px-2.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-purple-500" />
+            </div>
+          `;
+          card.appendChild(convRow);
+
+          container.appendChild(card);
+        }
+
+        updateModalCounts();
+      }
+
+      function updateModalCounts() {
+        const metrics = computeMetrics();
+        document.getElementById('modal-streams-count').textContent = `Specified values in streams: ${metrics.streamSpecs}`;
+        document.getElementById('modal-reactions-count').textContent = `Specified conversion values: ${metrics.rxnSpecs}`;
+      }
+
+      function openModal(type) {
+        syncStateStructure();
+        if (type === 'streams') {
+          renderStreamsModal();
+          const el = document.getElementById('modal-streams');
+          el.classList.remove('hidden');
+          el.classList.add('flex');
+        } else if (type === 'reactions' && state.nr > 0) {
+          renderReactionsModal();
+          const el = document.getElementById('modal-reactions');
+          el.classList.remove('hidden');
+          el.classList.add('flex');
+        }
+      }
+
+      function closeModal(type) {
+        const el = document.getElementById(`modal-${type}`);
+        if (el) {
+          el.classList.add('hidden');
+          el.classList.remove('flex');
+        }
+        renderAll();
+      }
+
+      // --- 5. Validation & Summary View ---
+      function handleValidateNext() {
+        const { dof, nSpec, streamSpecs, rxnSpecs } = computeMetrics();
+        const out = document.getElementById('validation-output');
+        out.classList.remove('hidden');
+
+        if (nSpec < dof) {
+          const needed = dof - nSpec;
+          out.innerHTML = `
+            <div class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 animate-fade-in">
+              <div class="flex items-start gap-3">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                <div>
+                  <h4 class="font-bold text-sm">System is UNDER-SPECIFIED</h4>
+                  <p class="text-xs mt-1 leading-relaxed">
+                    You have entered <strong>${nSpec}</strong> value${nSpec === 1 ? '' : 's'}, but the system requires <strong>${dof}</strong>.
+                    Please specify <strong>${needed} more value${needed === 1 ? '' : 's'}</strong> in Streams or Reactions before solving.
+                  </p>
+                </div>
+              </div>
+            </div>
+          `;
+        } else if (nSpec > dof) {
+          const excess = nSpec - dof;
+          out.innerHTML = `
+            <div class="rounded-xl border border-red-300 bg-red-50 p-4 text-red-900 animate-fade-in">
+              <div class="flex items-start gap-3">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-red-600 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
+                <div>
+                  <h4 class="font-bold text-sm">System is OVER-SPECIFIED</h4>
+                  <p class="text-xs mt-1 leading-relaxed">
+                    You have entered <strong>${nSpec}</strong> values, exceeding the Degree of Freedom (<strong>${dof}</strong>).
+                    Please remove <strong>${excess} value${excess === 1 ? '' : 's'}</strong> to avoid redundant or conflicting equations.
+                  </p>
+                </div>
+              </div>
+            </div>
+          `;
+        } else {
+          // Exactly Specified: Show green success + clean summary
+          let streamSummaryHTML = '';
+          for (let i = 1; i <= state.nin; i++) {
+            const s = getStreamSummary(`in_${i}`);
+            streamSummaryHTML += `<li><strong>In ${i}:</strong> ${s.presentCount} species, ${s.specCount} known value(s)</li>`;
+          }
+          for (let i = 1; i <= state.nout; i++) {
+            const s = getStreamSummary(`out_${i}`);
+            streamSummaryHTML += `<li><strong>Out ${i}:</strong> ${s.presentCount} species, ${s.specCount} known value(s)</li>`;
+          }
+
+          let rxnSummaryHTML = state.nr === 0
+            ? '<li>No chemical reactions (Non-reactive system)</li>'
+            : '';
+          for (let r = 1; r <= state.nr; r++) {
+            const rxn = state.reactions[r];
+            const ord = rxn.order === 'Custom' ? `Custom (${rxn.customOrder || '?'})` : rxn.order;
+            const conv = isNumericFilled(rxn.conversion) ? `X = ${rxn.conversion}` : 'X unspecified';
+            rxnSummaryHTML += `<li><strong>Rxn ${r}:</strong> ${ord}, Desired: ${getSpeciesLabel(Number(rxn.desiredSpecies))}, ${conv}</li>`;
+          }
+
+          out.innerHTML = `
+            <div class="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-900 animate-fade-in">
+              <div class="flex items-start gap-3">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                <div class="w-full">
+                  <h4 class="font-bold text-sm">EXACTLY SPECIFIED — Ready for Solver!</h4>
+                  <p class="text-xs mt-1">
+                    Entered values (<strong>${nSpec}</strong>) match the Degree of Freedom (<strong>${dof}</strong>)
+                    [${streamSpecs} stream + ${rxnSpecs} reaction].
+                  </p>
+                  <div class="mt-3 pt-2.5 border-t border-emerald-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <p class="font-bold text-emerald-800 mb-1">Streams Summary</p>
+                      <ul class="space-y-0.5 list-disc list-inside text-emerald-900/90">${streamSummaryHTML}</ul>
+                    </div>
+                    <div>
+                      <p class="font-bold text-emerald-800 mb-1">Reactions Summary</p>
+                      <ul class="space-y-0.5 list-disc list-inside text-emerald-900/90">${rxnSummaryHTML}</ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      }
+
+      function clearValidationAlert() {
+        const out = document.getElementById('validation-output');
+        out.classList.add('hidden');
+        out.innerHTML = '';
+      }
+
+      // --- 6. Event Listeners ---
+      // Stepper buttons (- / +)
+      document.querySelectorAll('[data-step]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const key = btn.getAttribute('data-step');
+          const dir = parseInt(btn.getAttribute('data-dir'), 10);
+          state[key] = clamp(state[key] + dir, LIMITS[key].min, LIMITS[key].max);
+          clearValidationAlert();
+          renderAll();
+        });
+      });
+
+      // Direct numeric inputs
+      ['nc', 'nin', 'nout', 'nr'].forEach((key) => {
+        const input = document.getElementById(`input-${key}`);
+        input.addEventListener('change', () => {
+          state[key] = clamp(input.value, LIMITS[key].min, LIMITS[key].max);
+          clearValidationAlert();
+          renderAll();
+        });
+      });
+
+      // Modal Open Buttons
+      document.getElementById('btn-edit-streams').addEventListener('click', () => openModal('streams'));
+      document.getElementById('btn-edit-reactions').addEventListener('click', () => openModal('reactions'));
+
+      // Modal Close Buttons & Backdrop Click
+      document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close-modal')));
+      });
+
+      ['streams', 'reactions'].forEach((type) => {
+        const modal = document.getElementById(`modal-${type}`);
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) closeModal(type);
+        });
+      });
+
+      // Delegated Events inside Streams Modal
+      document.getElementById('modal-streams-body').addEventListener('change', (e) => {
+        const target = e.target;
+        if (target.hasAttribute('data-stream-toggle')) {
+          const key = target.getAttribute('data-stream-toggle');
+          const sp = parseInt(target.getAttribute('data-species'), 10);
+          state.streams[key].species[sp].present = target.checked;
+          if (!target.checked) {
+            state.streams[key].species[sp].value = '';
+          }
+          clearValidationAlert();
+          renderStreamsModal();
+          renderAll();
+        }
+      });
+
+      document.getElementById('modal-streams-body').addEventListener('input', (e) => {
+        const target = e.target;
+        if (target.hasAttribute('data-stream-val')) {
+          const key = target.getAttribute('data-stream-val');
+          const sp = parseInt(target.getAttribute('data-species'), 10);
+          state.streams[key].species[sp].value = target.value;
+          clearValidationAlert();
+          updateModalCounts();
+          renderAll();
+        }
+      });
+
+      // Delegated Events inside Reactions Modal
+      document.getElementById('modal-reactions-body').addEventListener('change', (e) => {
+        const target = e.target;
+        if (target.hasAttribute('data-rxn-order')) {
+          const r = parseInt(target.getAttribute('data-rxn-order'), 10);
+          state.reactions[r].order = target.value;
+          renderReactionsModal();
+        } else if (target.hasAttribute('data-rxn-desired')) {
+          const r = parseInt(target.getAttribute('data-rxn-desired'), 10);
+          state.reactions[r].desiredSpecies = parseInt(target.value, 10);
+        }
+      });
+
+      document.getElementById('modal-reactions-body').addEventListener('input', (e) => {
+        const target = e.target;
+        if (target.hasAttribute('data-rxn-custom-order')) {
+          const r = parseInt(target.getAttribute('data-rxn-custom-order'), 10);
+          state.reactions[r].customOrder = target.value;
+        } else if (target.hasAttribute('data-rxn-stoich')) {
+          const r = parseInt(target.getAttribute('data-rxn-stoich'), 10);
+          const sp = parseInt(target.getAttribute('data-species'), 10);
+          state.reactions[r].stoich[sp] = target.value;
+        } else if (target.hasAttribute('data-rxn-conv')) {
+          const r = parseInt(target.getAttribute('data-rxn-conv'), 10);
+          state.reactions[r].conversion = target.value;
+          clearValidationAlert();
+          updateModalCounts();
+          renderAll();
+        }
+      });
+
+      // Validate / Next Button
+      document.getElementById('btn-next').addEventListener('click', handleValidateNext);
+
+      // Reset Button
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        state.nc = 3;
+        state.nin = 2;
+        state.nout = 2;
+        state.nr = 1;
+        state.streams = {};
+        state.reactions = {};
+        clearValidationAlert();
+        renderAll();
+      });
+
+      // Initial Render
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
